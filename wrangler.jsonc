@@ -18,7 +18,7 @@
   ],
   "vars": {
     "PAGES_ORIGIN": "https://spotify-calendar.xyz",
-    "PREVIEW_MODE": "true"
+    "PREVIEW_MODE": "false"
   },
   "triggers": {
     "crons": [
