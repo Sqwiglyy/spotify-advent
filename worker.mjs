@@ -43,7 +43,7 @@ function shareCode() {
   return code;
 }
 
-async function create(request, db, now) {
+async function create(request, db, now, env, ctx) {
   const reader = request.body?.getReader();
   if (!reader) return error('Provide 24 Spotify track links.', 400);
   let size = 0;
@@ -80,7 +80,10 @@ async function create(request, db, now) {
     const code = shareCode();
     const result = await db.prepare('INSERT INTO calendars (code, year, tracks, title) VALUES (?, ?, ?, ?) ON CONFLICT(code) DO NOTHING')
       .bind(code, year, JSON.stringify(tracks), title).run();
-    if (result.meta.changes === 1) return json({ code, year }, 201);
+    if (result.meta.changes === 1) {
+      ctx.waitUntil(notifyCalendarCreated(env, title, code));
+      return json({ code, year }, 201);
+    }
   }
   return error('Could not assign a code. Try again.', 503);
 }
@@ -100,6 +103,31 @@ async function spotifyDetails(url) {
     return { title: typeof data.title === 'string' ? data.title : null, cover };
   } catch {
     return {};
+  }
+}
+
+async function notifyCalendarCreated(env, title, code) {
+  if (!env.DISCORD_WEBHOOK_URL) return;
+  try {
+    const webhook = new URL(env.DISCORD_WEBHOOK_URL);
+    webhook.searchParams.set('wait', 'true');
+    const response = await fetch(webhook, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        content: '🎁 A Spotify advent calendar was created.',
+        embeds: [{
+          title,
+          fields: [{ name: 'Calendar code', value: code }],
+          url: 'https://spotify-calendar.xyz/?code=' + code
+        }],
+        allowed_mentions: { parse: [] }
+      }),
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) console.warn('Calendar notification delivery failed:', response.status);
+  } catch {
+    console.warn('Calendar notification delivery could not be confirmed.');
   }
 }
 
@@ -134,7 +162,7 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(reportCalendarCount(env));
   },
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;
     if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
     const origin = request.headers.get('Origin');
@@ -149,17 +177,17 @@ export default {
       return new Response(null, { status: 204, headers: cors });
     }
     if (request.method === 'POST' && !origin) return error('Open the calendar site to create a calendar.', 403);
-    const response = await route(request, env, path);
+    const response = await route(request, env, path, ctx);
     const headers = new Headers(response.headers);
     for (const [name, value] of cors) headers.set(name, value);
     return new Response(response.body, { status: response.status, headers });
   }
 };
 
-async function route(request, env, path) {
+async function route(request, env, path, ctx) {
     const now = new Date();
     try {
-      if (request.method === 'POST' && path === '/api/calendars') return await create(request, env.DB, now);
+      if (request.method === 'POST' && path === '/api/calendars') return await create(request, env.DB, now, env, ctx);
       const match = /^\/api\/calendars\/([A-Z0-9]{6})(?:\/(?:doors\/([1-9]|1[0-9]|2[0-4])|(finale)))?$/.exec(path);
       if (!match || request.method !== 'GET') return error('Page not found.', 404);
       const [, code, door, finale] = match;
