@@ -128,17 +128,34 @@ byId('join').addEventListener('submit', event => {
   if (codePattern.test(code)) join(code);
 });
 
+function doorOrder(code) {
+  const days = Array.from({ length: 24 }, (_, index) => index + 1);
+  let seed = 2166136261;
+  for (const character of code) {
+    seed = Math.imul(seed ^ character.charCodeAt(0), 16777619);
+  }
+  seed = seed >>> 0 || 1;
+  for (let index = days.length - 1; index > 0; index--) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    const target = Math.floor((seed >>> 0) / 4294967296 * (index + 1));
+    [days[index], days[target]] = [days[target], days[index]];
+  }
+  return days;
+}
+
 function renderCalendar({ code, title, year, available, preview }) {
   byId('calendar-heading').textContent = title;
   byId('finale').hidden = !preview && (available < 24 || openedDoors(code).size < 24);
   byId('save-playlist').onclick = () => connectSpotify(code, byId('playlist-status'));
   byId('calendar-info').textContent = year + ' · Doors unlock at midnight London time.';
-  const doors = Array.from({ length: 24 }, (_, index) => {
-    const day = index + 1;
+  const doors = doorOrder(code).map(day => {
     const button = document.createElement('button');
     const number = document.createElement('strong');
     const state = document.createElement('small');
     button.className = 'door';
+    button.dataset.day = String(day);
     button.disabled = day > available;
     number.textContent = day;
     state.textContent = button.disabled ? 'Locked' : 'Open';
