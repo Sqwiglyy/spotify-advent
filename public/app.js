@@ -8,24 +8,6 @@ const trackPattern = /^https:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/[
 const sections = ['home', 'creator', 'shared', 'calendar', 'view'];
 let doorRequest;
 let refreshTimer;
-function openedDoors(code) {
-  try {
-    return new Set(JSON.parse(localStorage.getItem('mixtape-opened-' + code) || '[]'));
-  } catch {
-    return new Set();
-  }
-}
-function rememberDoor(code, day) {
-  const opened = openedDoors(code);
-  opened.add(day);
-  try {
-    localStorage.setItem('mixtape-opened-' + code, JSON.stringify([...opened]));
-  } catch {
-    // The calendar remains usable if browser storage is unavailable.
-  }
-  if (opened.size === 24) byId('finale').hidden = false;
-}
-
 function show(section) {
   clearInterval(refreshTimer);
   const route = new URL(location.href);
@@ -147,7 +129,7 @@ function doorOrder(code) {
 
 function renderCalendar({ code, title, year, available, preview }) {
   byId('calendar-heading').textContent = title;
-  byId('finale').hidden = !preview && (available < 24 || openedDoors(code).size < 24);
+  byId('finale').hidden = !preview && available < 24;
   byId('save-playlist').onclick = () => connectSpotify(code, byId('playlist-status'));
   byId('calendar-info').textContent = year + ' · Doors unlock at midnight London time.';
   const doors = doorOrder(code).map(day => {
@@ -214,7 +196,6 @@ async function openDoor(code, day) {
   try {
     const track = await api('/' + code + '/doors/' + day, { signal: request.signal });
     if (request.signal.aborted) return;
-    rememberDoor(code, day);
     link.href = track.url;
     byId('song').textContent = track.title || '';
     if (track.cover) {
